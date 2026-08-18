@@ -1,5 +1,5 @@
 import math
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, ClassVar, cast
 
 import numpy as np
 
@@ -63,13 +63,13 @@ class D2Q25(DdQqLattice[ScalarT, VectorT]):
 	_STENCIL: ClassVar[tuple[int, ...]] = (-1, 0, 1, 2)
 	_SNAP_TOL: ClassVar[float] = 1e-12
 
-	def __init__(self, dx: ScalarT, dt: ScalarT) -> None:
+	def __init__(self, dx: ScalarT, dt: ScalarT, eq_order: int = 4) -> None:
 		super().__init__(dx, dt)
 
-		# FIXED: cs is 1/a in lattice units, not 1/sqrt(3). The D2Q9 value was
-		# a leftover and would give the wrong equilibrium and wrong viscosity.
+		self._eq_order = eq_order
+
 		self.cs = self.dx / (self.dt * self._A)
-		self.cs_n2 = (self._A**2) * self.dt**2 / self.dx**2
+		self.cs_n2 = cast("ScalarT", self._A**2 * (self.dt**2 / self.dx**2))
 		self.cs_n4 = self.cs_n2**2
 
 		self.precompute_interpolation_coeffs()
@@ -115,7 +115,7 @@ class D2Q25(DdQqLattice[ScalarT, VectorT]):
 		theta = displacement - m
 
 		if theta < self._SNAP_TOL or theta > 1.0 - self._SNAP_TOL:
-			return [(1.0, int(round(displacement)))]
+			return [(1.0, round(displacement))]
 
 		w = self.lagrange_base_at(theta)
 		return [(w[k], m + p) for k, p in enumerate(self._STENCIL) if w[k] != 0.0]
@@ -152,7 +152,6 @@ class D2Q25(DdQqLattice[ScalarT, VectorT]):
 
 		self._scratch: NDArray | None = None
 
-	# -------------------------------------------------------------- streaming
 
 	@staticmethod
 	def _apply_tap(
@@ -164,10 +163,16 @@ class D2Q25(DdQqLattice[ScalarT, VectorT]):
 		sy %= h
 		sx %= wd
 
-		rows = (((slice(0, h - sy), slice(sy, h)), (slice(h - sy, h), slice(0, sy)))
-		        if sy else ((slice(None), slice(None)),))
-		cols = (((slice(0, wd - sx), slice(sx, wd)), (slice(wd - sx, wd), slice(0, sx)))
-		        if sx else ((slice(None), slice(None)),))
+		rows = (
+			((slice(0, h - sy), slice(sy, h)), (slice(h - sy, h), slice(0, sy)))
+			if sy
+				else ((slice(None), slice(None)),)
+		)
+		cols = (
+			((slice(0, wd - sx), slice(sx, wd)), (slice(wd - sx, wd), slice(0, sx)))
+			if sx
+				else ((slice(None), slice(None)),)
+		)
 
 		for dst_r, src_r in rows:
 			for dst_c, src_c in cols:
@@ -190,7 +195,7 @@ class D2Q25(DdQqLattice[ScalarT, VectorT]):
 
 		# tier 1: pure wrapped shift, no interpolation at all
 		for q, sy, sx in self._tier_shift:
-			self._apply_tap(new[q], old[q], 1.0, sy, sx, True)
+			self._apply_tap(new[q], old[q], 1.0, sy, sx, assign=True)
 
 		# tier 2: one axis interpolated, both shifts folded into a single pass
 		for q, taps_y, taps_x in self._tier_1d:
@@ -220,12 +225,29 @@ class D2Q25(DdQqLattice[ScalarT, VectorT]):
 		"""Non-periodic streaming: identical interior, edges left untouched."""
 		self.stream_periodic(f_new, f_old)
 
-
 	def equilibrium(self, density: VectorT, velocity: VectorT, eq: VectorT) -> None:
 		vel_x = self.dir_x * self.q
 		vel_y = self.dir_y * self.q
-		# Pint's array-operator stubs yield a spurious `datetime` union -> Pyright can't infer expressions with arithmetic on indexed quantity arrays
-		u_sq = self.cs_n2 / 2.0 * (velocity[:, :, 0]**2 + velocity[:, :, 1]**2) # pyright: ignore[reportUnknownVariableType, reportOperatorIssue]
+
+		order = self._eq_order
+
+		u_x = velocity[: ,:, 0]
+		u_y = velocity[: ,:, 1]
+
+		b = self.cs_n2 * (u_x**2 + u_y**2) # pyright: ignore[reportOperatorIssue]
+
 		for i in range(self.Q):
-			lin_term = self.cs_n2 * (vel_x[i] * velocity[:, :, 0] + vel_y[i] * velocity[:, :, 1])
-			eq[i] = self.weights[i] * density * (1 + lin_term + lin_term**2 / 2.0 - u_sq)
+			a = self.cs_n2 * (vel_x[i] * u_x + vel_y[i] * u_y)
+
+			series = 1.0
+			if order >= 1:
+				p_prev, p_curr = 1.0, a
+				series += p_curr
+				factorial = 1.0
+				for n in range(1, order):
+					p_next = a * p_curr - n * b * p_prev
+					factorial *= n+1
+					series += p_next / factorial
+					p_prev, p_curr = p_curr, p_next
+
+			eq[i] = self.weights[i] * density * series

@@ -51,14 +51,14 @@ class TaylorGreenVortex(Scenario[BGKLBM]):
 		lbm.density[:, :] = initial_density# * (1 + 1/4 * (np.sin(2*x) + np.sin(2 * y)))
 
 		# Re = U₀ L / ν with L = N/(2π)
-		U0 = lbm.us.quantity(0.1, "m/s")
+		U0 = lbm.us.quantity(0.5, "m/s")
 		reynolds = 50.0
 		L = lbm.us.quantity(N / (2 * np.pi), "m")
 		viscosity = U0 * L / reynolds
 		lbm.tau = from_viscosity(viscosity, lbm.lattice)
 
 		u0_mag = lbm.us.magnitude(U0)
-		lbm.u[:, :, 0] = lbm.us.quantity(u0_mag * np.cos(x) * np.sin(y), "m/s")
+		lbm.u[:, :, 0] = lbm.us.quantity(u0_mag * (1 + np.cos(x) * np.sin(y)), "m/s")
 		lbm.u[:, :, 1] = lbm.us.quantity(-u0_mag * np.sin(x) * np.cos(y), "m/s")
 
 		self._energy_log: list[tuple[int, float]] = []
