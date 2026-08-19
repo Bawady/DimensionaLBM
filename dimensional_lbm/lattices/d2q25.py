@@ -63,10 +63,8 @@ class D2Q25(DdQqLattice[ScalarT, VectorT]):
 	_STENCIL: ClassVar[tuple[int, ...]] = (-1, 0, 1, 2)
 	_SNAP_TOL: ClassVar[float] = 1e-12
 
-	def __init__(self, dx: ScalarT, dt: ScalarT, eq_order: int = 4) -> None:
-		super().__init__(dx, dt)
-
-		self._eq_order = eq_order
+	def __init__(self, dx: ScalarT, dt: ScalarT, order: int | None = None) -> None:
+		super().__init__(dx, dt, order)
 
 		self.cs = self.dx / (self.dt * self._A)
 		self.cs_n2 = cast("ScalarT", self._A**2 * (self.dt**2 / self.dx**2))
@@ -224,30 +222,3 @@ class D2Q25(DdQqLattice[ScalarT, VectorT]):
 	def stream(self, f_new: VectorT, f_old: VectorT) -> None:
 		"""Non-periodic streaming: identical interior, edges left untouched."""
 		self.stream_periodic(f_new, f_old)
-
-	def equilibrium(self, density: VectorT, velocity: VectorT, eq: VectorT) -> None:
-		vel_x = self.dir_x * self.q
-		vel_y = self.dir_y * self.q
-
-		order = self._eq_order
-
-		u_x = velocity[: ,:, 0]
-		u_y = velocity[: ,:, 1]
-
-		b = self.cs_n2 * (u_x**2 + u_y**2) # pyright: ignore[reportOperatorIssue]
-
-		for i in range(self.Q):
-			a = self.cs_n2 * (vel_x[i] * u_x + vel_y[i] * u_y)
-
-			series = 1.0
-			if order >= 1:
-				p_prev, p_curr = 1.0, a
-				series += p_curr
-				factorial = 1.0
-				for n in range(1, order):
-					p_next = a * p_curr - n * b * p_prev
-					factorial *= n+1
-					series += p_next / factorial
-					p_prev, p_curr = p_curr, p_next
-
-			eq[i] = self.weights[i] * density * series

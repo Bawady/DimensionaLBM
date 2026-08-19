@@ -22,8 +22,8 @@ class D2Q9(DdQqLattice[ScalarT, VectorT]):
 	dir_x: ClassVar[np.ndarray] = np.array([0, 1, -1, 0, 0, 1, -1, 1, -1], dtype=int)
 	dir_y: ClassVar[np.ndarray] = np.array([0, 0, 0, -1, 1, 1, -1, -1, 1], dtype=int)
 
-	def __init__(self, dx: ScalarT, dt: ScalarT) -> None:
-		super().__init__(dx, dt)
+	def __init__(self, dx: ScalarT, dt: ScalarT, order: int | None = None) -> None:
+		super().__init__(dx, dt, order)
 
 		self.cs = self.dx / (self.dt * np.sqrt(3))
 		self.cs_n2 = self.dt**2 / (self.dx**2 / 3)
@@ -53,12 +53,3 @@ class D2Q9(DdQqLattice[ScalarT, VectorT]):
 		mag_new[6, 0 : height - 1, 0 : width - 1] = mag_old[6, 1:height, 1:width].copy()
 		mag_new[7, 0 : height - 1, 1:width] = mag_old[7, 1:height, 0 : width - 1].copy()
 		mag_new[8, 1:height, 0 : width - 1] = mag_old[8, 0 : height - 1, 1:width].copy()
-
-	def equilibrium(self, density: VectorT, velocity: VectorT, eq: VectorT) -> None:
-		vel_x = self.dir_x * self.q
-		vel_y = self.dir_y * self.q
-		# Pint's array-operator stubs yield a spurious `datetime` union -> Pyright can't infer expressions with arithmetic on indexed quantity arrays
-		u_sq = self.cs_n2 / 2.0 * (velocity[:, :, 0]**2 + velocity[:, :, 1]**2) # pyright: ignore[reportUnknownVariableType, reportOperatorIssue]
-		for i in range(self.Q):
-			lin_term = self.cs_n2 * (vel_x[i] * velocity[:, :, 0] + vel_y[i] * velocity[:, :, 1])
-			eq[i] = self.weights[i] * density * (1 + lin_term + lin_term**2 / 2.0 - u_sq)
