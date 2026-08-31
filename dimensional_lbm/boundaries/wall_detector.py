@@ -87,13 +87,15 @@ class WallDetector:
 		if isinstance(solid, pint.Quantity):
 			solid = solid.magnitude
 
-		solid = solid.astype(np.int32)
+		# The detection below combines the masks with bitwise operators, so any marker value
+		# other than 0/1 (e.g. an enum used to tag the boundary type) has to be normalized first.
+		solid = (solid != 0).astype(np.int32)
 		self._height, self._width = solid.shape
 
 		if other_boundaries is not None:
 			if isinstance(other_boundaries, pint.Quantity):
 				other_boundaries = np.asarray(other_boundaries.magnitude)
-			other_boundaries = other_boundaries.astype(np.int32)
+			other_boundaries = (other_boundaries != 0).astype(np.int32)
 			combined = solid | other_boundaries
 		else:
 			combined = solid

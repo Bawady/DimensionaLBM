@@ -99,11 +99,15 @@ class ZeroGradient(Boundary[ScalarT, VectorT]):
 	zero_gradient: _GradientArray
 
 	class GradientDirection(Enum):
-		"""Yerogradient boundaries can be towards the LEFT, RIGHT, UP, or DOWN."""
-		LEFT  = 0
-		RIGHT = 1
-		UP    = 2
-		DOWN  = 3
+		"""Zerogradient boundaries can be towards the LEFT, RIGHT, UP, or DOWN.
+
+		The values must stay non-zero: `zero_gradient` is handed to the WallDetector as a
+		solid mask in which 0 means "no boundary here".
+		"""
+		LEFT  = 1
+		RIGHT = 2
+		UP    = 3
+		DOWN  = 4
 
 	def __init__(self, lbm: LBM[Any, ScalarT, VectorT]) -> None:
 		self._lattice = lbm.lattice
